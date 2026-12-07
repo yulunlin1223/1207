@@ -1,0 +1,1986 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>島嶼小鎮漫遊｜p5.js + three.js 低多邊形 3D 互動遊戲</title>
+  <style>
+    :root {
+      --bg-day: #8fd3e0;
+      --bg-night: #132438;
+      --panel-bg: rgba(255, 255, 255, 0.95);
+      --ink: #1e293b;
+      --muted: #64748b;
+      --accent: #e8743b;
+      --accent-hover: #d4622a;
+      --success: #10b981;
+      --warn: #f59e0b;
+      --radius: 14px;
+      --shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-day);
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      user-select: none;
+    }
+
+    canvas.p5Canvas {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* 右上角工具列 */
+    #hudActions {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 10;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      max-width: 72vw;
+    }
+
+    .hud-btn {
+      background: var(--panel-bg);
+      color: var(--ink);
+      border: 1px solid rgba(30, 41, 59, 0.12);
+      border-radius: 12px;
+      padding: 9px 13px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: var(--shadow);
+      transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+    }
+
+    .hud-btn:hover {
+      transform: translateY(-1px);
+      background: #ffffff;
+    }
+
+    .hud-btn:active {
+      transform: translateY(0);
+    }
+
+    .hud-btn.primary {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .hud-btn.primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .hud-btn.shop {
+      background: var(--success);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .hud-btn.help {
+      background: var(--warn);
+      color: #ffffff;
+      border-color: transparent;
+    }
+
+    .hud-btn.night {
+      background: #1e293b;
+      color: #fde68a;
+      border-color: #334155;
+    }
+
+    /* 角色自訂面板 */
+    #charDrawer {
+      position: fixed;
+      top: 64px;
+      right: 16px;
+      width: 280px;
+      z-index: 15;
+      display: none;
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(12px);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.24);
+      border: 1px solid rgba(30, 41, 59, 0.1);
+      color: var(--ink);
+    }
+
+    #charDrawer.open {
+      display: block;
+    }
+
+    .drawer-field {
+      margin-bottom: 12px;
+    }
+
+    .drawer-label {
+      display: block;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .swatch-list, .chip-list {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .swatch {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    .swatch:hover { transform: scale(1.08); }
+    .swatch.active {
+      border-color: var(--ink);
+      transform: scale(1.12);
+    }
+
+    .chip {
+      padding: 5px 10px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+
+    /* 模態彈窗（測驗 / 提示 NPC / 商店） */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 25;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(15, 23, 42, 0.48);
+      backdrop-filter: blur(5px);
+      padding: 16px;
+    }
+
+    .overlay.open {
+      display: flex;
+    }
+
+    .dialog-card {
+      width: min(94vw, 500px);
+      background: #ffffff;
+      color: var(--ink);
+      border-radius: 18px;
+      padding: 20px 22px;
+      box-shadow: 0 24px 54px rgba(0, 0, 0, 0.3);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+    }
+
+    .dialog-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .dialog-title {
+      font-size: 17px;
+      font-weight: 800;
+    }
+
+    .btn-close {
+      background: #f1f5f9;
+      color: #334155;
+      border: none;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .quiz-prompt {
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.55;
+      margin-bottom: 14px;
+      color: #0f172a;
+    }
+
+    .choices {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .choice-btn {
+      text-align: left;
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: 1.5px solid #cbd5e1;
+      background: #f8fafc;
+      color: var(--ink);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .choice-btn:hover {
+      border-color: var(--accent);
+      background: #fff7ed;
+    }
+
+    .choice-btn.ok {
+      border-color: var(--success);
+      background: #ecfdf5;
+      color: #065f46;
+    }
+
+    .choice-btn.bad {
+      border-color: #ef4444;
+      background: #fef2f2;
+      color: #991b1b;
+    }
+
+    .quiz-note {
+      margin-top: 12px;
+      font-size: 13px;
+      line-height: 1.55;
+      min-height: 20px;
+      color: var(--muted);
+    }
+
+    .shop-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .shop-card {
+      border: 1.5px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 12px;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .shop-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .shop-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .shop-buy {
+      border: none;
+      border-radius: 9px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .shop-buy:disabled {
+      background: #cbd5e1;
+      color: #64748b;
+      cursor: not-allowed;
+    }
+
+    .shop-buy.owned {
+      background: var(--success);
+      color: #ffffff;
+    }
+
+    /* 通知橫幅 */
+    #toast {
+      position: fixed;
+      top: 64px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-8px);
+      z-index: 22;
+      opacity: 0;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.92);
+      color: #ffffff;
+      padding: 9px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      white-space: nowrap;
+    }
+
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #toast strong {
+      color: #fbbf24;
+    }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hudActions">
+    <button id="btnView" class="hud-btn" type="button">📷 視角：等角模型 (V)</button>
+    <button id="btnNight" class="hud-btn" type="button">🌙 夜晚 (N)</button>
+    <button id="btnChar" class="hud-btn" type="button">🎨 角色設定</button>
+    <button id="btnShop" class="hud-btn shop" type="button">🛍️ 小鎮商店 (B)</button>
+    <button id="btnHelp" class="hud-btn help" type="button">❓ 提示角色 (H)</button>
+  </div>
+
+  <aside id="charDrawer" aria-label="角色設定">
+    <div class="dialog-top">
+      <span class="dialog-title" style="font-size:15px;">自訂漫遊公仔</span>
+      <button id="btnCloseChar" class="btn-close" type="button">✕</button>
+    </div>
+    <div class="drawer-field">
+      <span class="drawer-label">上衣顏色</span>
+      <div class="swatch-list" id="shirtSwatches"></div>
+    </div>
+    <div class="drawer-field">
+      <span class="drawer-label">頭部造型</span>
+      <div class="chip-list" id="headChips">
+        <button class="chip active" data-head="hair" type="button">俐落短髮</button>
+        <button class="chip" data-head="yellowCap" type="button">黃安全帽</button>
+        <button class="chip" data-head="redCap" type="button">紅安全帽</button>
+        <button class="chip" data-head="beret" type="button">文青貝雷帽</button>
+      </div>
+    </div>
+    <div class="drawer-field">
+      <span class="drawer-label">隨身裝備</span>
+      <div class="chip-list" id="bagChips">
+        <button class="chip active" data-bag="blue" type="button">藍背包</button>
+        <button class="chip" data-bag="orange" type="button">橘背包</button>
+        <button class="chip" data-bag="none" type="button">輕裝無包</button>
+      </div>
+    </div>
+  </aside>
+
+  <div id="quizOverlay" class="overlay" role="dialog" aria-modal="true">
+    <div class="dialog-card">
+      <div class="dialog-top">
+        <span class="dialog-title" id="quizHeader">區域測驗</span>
+        <button class="btn-close" id="btnCloseQuiz" type="button">關閉</button>
+      </div>
+      <div class="quiz-prompt" id="quizPrompt"></div>
+      <div class="choices" id="quizChoices"></div>
+      <div class="quiz-note" id="quizNote"></div>
+    </div>
+  </div>
+
+  <div id="npcOverlay" class="overlay" role="dialog" aria-modal="true">
+    <div class="dialog-card">
+      <div class="dialog-top">
+        <span class="dialog-title" id="npcHeader">❓ 提示角色</span>
+        <button class="btn-close" id="btnCloseNpc" type="button">關閉</button>
+      </div>
+      <p id="npcSpeech" style="font-size:14px;line-height:1.65;color:#1e293b;"></p>
+      <p id="npcHintBox" style="margin-top:10px;font-size:12.5px;color:#b45309;background:#fffbeb;padding:9px 12px;border-radius:10px;"></p>
+    </div>
+  </div>
+
+  <div id="shopOverlay" class="overlay" role="dialog" aria-modal="true">
+    <div class="dialog-card">
+      <div class="dialog-top">
+        <span class="dialog-title">🛍️ 島嶼小鎮商店</span>
+        <button class="btn-close" id="btnCloseShop" type="button">關閉</button>
+      </div>
+      <div id="shopWallet" style="font-size:13.5px;font-weight:700;color:#0f766e;margin-bottom:4px;"></div>
+      <div id="shopProgressNote" style="font-size:12px;color:#64748b;margin-bottom:10px;"></div>
+      <div class="shop-grid" id="shopGrid"></div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // ==================== 1. 調色盤、島嶼資料與商店設定 ====================
+    const PALETTE = {
+      dayWater: 0x8fd3e0,
+      nightWater: 0x132438,
+      waterRipple: 0xb7e7f0,
+      islandTop: 0xd8ceb8,
+      islandBase: 0xb8ad95,
+      wood: 0xb88151,
+      railYellow: 0xf2c230,
+      orange: 0xe8743b,
+      yellow: 0xf2c230,
+      gold: 0xffca28,
+      white: 0xf8fafc,
+      dark: 0x262d35,
+      skin: 0xf6cbb0,
+      glass: 0x8ccbe6,
+      sakura: [0xf4a9bd, 0xffc6d6, 0xe58ca5],
+      foliage: [0x8bc268, 0x74ad54, 0xa4d47c],
+      done: 0x10b981
+    };
+
+    const ZONES = [
+      {
+        id: 'z0',
+        qTag: '第0題 市場攤位',
+        code: '06',
+        name: '市場',
+        x: 20,
+        z: -6,
+        w: 16,
+        d: 14,
+        surface: 'market',
+        quizPos: { x: 18.5, z: -4.2 },
+        npc: {
+          name: 'GitHub 店長',
+          x: 16.5,
+          z: -8.0,
+          speech: '歡迎來到市場攤位！把靜態網頁專案推上 GitHub 並啟用 GitHub Pages，就能產生線上展示網址。',
+          hint: '提示：答案與 GitHub Pages 有關。'
+        },
+        q: '在前端網頁課程中，將靜態網頁專案部署到哪裡可以產生公開瀏覽網址？',
+        options: ['GitHub Pages', '只存在本機暫存檔', '只能用印表機列印'],
+        answer: 0,
+        explain: '答對了！GitHub Pages 可直接將儲存庫中的靜態網頁發布成公開網址。'
+      },
+      {
+        id: 'z1',
+        qTag: '第1題 交通區',
+        code: '03',
+        name: '交通',
+        x: 0,
+        z: 0,
+        w: 20,
+        d: 16,
+        surface: 'road',
+        quizPos: { x: 3.5, z: 2.5 },
+        npc: {
+          name: 'Live 小哥',
+          x: 5.5,
+          z: 4.5,
+          speech: '交通區巴士與斑馬線都準備好了！開發 ES Module 網頁時，使用 VS Code 的 Live Server 可避免本機檔案協定限制。',
+          hint: '提示：能即時啟動本機伺服器的 VS Code 擴充功能是 Live Server。'
+        },
+        q: '在 VS Code 撰寫使用 ES Module 的網頁時，建議用什麼啟動本機預覽最順暢？',
+        options: ['Live Server', '小畫家', '記事本取代瀏覽器'],
+        answer: 0,
+        explain: '沒錯！Live Server 提供本機 HTTP 服務，能讓模組正常載入。'
+      },
+      {
+        id: 'z2',
+        qTag: '第2題 共享單車站',
+        code: '02',
+        name: '單車站',
+        x: -18,
+        z: 0,
+        w: 14,
+        d: 14,
+        surface: 'tile',
+        quizPos: { x: -16.5, z: -1.5 },
+        npc: {
+          name: '指令姐姐',
+          x: -15.0,
+          z: -3.5,
+          speech: '共享單車排整齊停好囉！在 p5.js 實例模式裡，函式與常數前面都要加上 p. 前綴。',
+          hint: '提示：實例模式傳入參數 p，呼叫按鍵狀態要寫 p.keyIsDown(...)。'
+        },
+        q: '在 p5.js 實例模式 `new p5((p) => { ... })` 中，判斷按鍵按下的正確寫法是？',
+        options: ['p.keyIsDown(p.RIGHT_ARROW)', '直接寫全域 keyIsDown()', 'THREE.keyIsDown()'],
+        answer: 0,
+        explain: '完全正確！實例模式下 p5 的方法與常數都掛在 `p` 實例上。'
+      },
+      {
+        id: 'z3',
+        qTag: '第3題 公園球場',
+        code: '08',
+        name: '公園',
+        x: 4,
+        z: 20,
+        w: 18,
+        d: 16,
+        surface: 'pitch',
+        quizPos: { x: 7.5, z: 21.0 },
+        npc: {
+          name: '除錯博士',
+          x: 9.5,
+          z: 18.0,
+          speech: '球場邊的櫻花開得真美！當角色碰到障礙物時，先試著拆解成 X 軸與 Z 軸分開滑行，就不容易卡死。',
+          hint: '提示：讓角色順著邊緣往前移動的技巧稱為「沿軸滑行」。'
+        },
+        q: '3D 角色移動撞到障礙物時，採用「先試直走、不行再試單軸 X 或 Z」的主要好處是？',
+        options: ['角色能沿著障礙物滑行不易卡住', '讓角色直接穿牆過去', '把攝影機刪除'],
+        answer: 0,
+        explain: '答對了！單軸滑行能讓移動手感更順暢且不易卡在邊角。'
+      },
+      {
+        id: 'z4',
+        qTag: '第4題 河濱',
+        code: '15',
+        name: '水岸',
+        x: -2,
+        z: -20,
+        w: 16,
+        d: 14,
+        surface: 'river',
+        quizPos: { x: -1.5, z: -19.0 },
+        npc: {
+          name: '造景阿伯',
+          x: 1.5,
+          z: -21.5,
+          speech: '河濱吹著涼風最舒服！像微縮模型一樣「遠近物體大小一致」的攝影機，是正交攝影機。',
+          hint: '提示：等角小鎮模型常用 OrthographicCamera。'
+        },
+        q: '哪一種攝影機最適合呈現「像桌上微縮模型、遠近物體等比例」的等角小鎮風格？',
+        options: ['OrthographicCamera（正交攝影機）', '只有黑色背景的空攝影機', '只能拍 2D 文字的攝影機'],
+        answer: 0,
+        explain: '太棒了！正交攝影機沒有透視縮放，特別適合等角場景與模型感。'
+      },
+      {
+        id: 'z5',
+        qTag: '第5題 校門口',
+        code: '05',
+        name: '校門口',
+        x: -18,
+        z: 20,
+        w: 16,
+        d: 14,
+        surface: 'campus',
+        quizPos: { x: -17.0, z: 18.5 },
+        npc: {
+          name: '攝影機老師',
+          x: -14.5,
+          z: 21.0,
+          speech: '校門口到了！把多個零件放進 THREE.Group 裡，就能一次整組移動、旋轉或加上動畫。',
+          hint: '提示：把多個網格綁在一起當作一個單位的是 THREE.Group。'
+        },
+        q: '想把椅面、椅背與四隻椅腳組合成一張「可以一起移動與轉向」的長椅，最適合用什麼？',
+        options: ['THREE.Group（群組）', '只用一個全域變數存數字', '把畫面改成全黑'],
+        answer: 0,
+        explain: '答對了！使用 Group 可以建立局部座標系，整組零件同步位移與旋轉。'
+      }
+    ];
+
+    const BRIDGE_LINKS = [
+      { from: 'z1', to: 'z0', zOff: -4, w: 3.0 },
+      { from: 'z1', to: 'z2', zOff: 0, w: 3.2 },
+      { from: 'z1', to: 'z3', xOff: 2, w: 3.2 },
+      { from: 'z1', to: 'z4', xOff: -1, w: 3.0 },
+      { from: 'z2', to: 'z5', xOff: 0, w: 3.0 }
+    ];
+
+    const SHOP_CATALOG = [
+      { id: 'skate', name: '🛹 炫彩滑板加速', desc: '移動速度提升 35%，腳下出現滑板踏板！', price: 80 },
+      { id: 'crown', name: '👑 黃金探索帽', desc: '解鎖金色皇冠頭飾，漫遊全島超醒目！', price: 100 },
+      { id: 'pack', name: '🎒 霓虹探險包', desc: '解鎖亮眼青綠探險背包，隨身裝備升級！', price: 100 },
+      { id: 'firework', name: '🎆 慶典煙火秀', desc: '在島嶼上空施放一輪繽紛煙火慶祝！', price: 60, repeatable: true }
+    ];
+
+    const CAMERA_PRESETS = [
+      { label: '等角模型', viewSize: 34, offset: new THREE.Vector3(32, 30, 32) },
+      { label: '高空鳥瞰', viewSize: 48, offset: new THREE.Vector3(10, 50, 16) },
+      { label: '貼近跟隨', viewSize: 20, offset: new THREE.Vector3(18, 17, 18) }
+    ];
+
+    // 遊戲執行期集合
+    const zoneById = new Map();
+    const walkableRects = [];
+    const walkableBridges = [];
+    const solidRects = [];
+    const solidCircles = [];
+    const quizSpots = [];
+    const npcSpots = [];
+    const coins = [];
+    const pulses = [];
+    const lampMats = [];
+    const sparks = [];
+
+    let wallet = 60;
+    let firstTryCount = 0;
+    const triedSet = new Set();
+    const ownedSet = new Set();
+    let allSolvedRewarded = false;
+    let isNight = false;
+    let camPresetIdx = 0;
+    let viewSize = CAMERA_PRESETS[0].viewSize;
+    let orbitYaw = 0;
+    let moveTarget = null;
+    let nearbyNPC = null;
+    let skateBoard = null;
+    let waterMesh = null;
+
+    // ==================== 2. 音效引擎 ====================
+    let audioCtx = null;
+    function sfx(freq = 660, dur = 0.14, type = 'sine', vol = 0.08) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.3, audioCtx.currentTime + dur);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + dur);
+      } catch (_) {}
+    }
+
+    // ==================== 3. three.js 場景、燈光與海面 ====================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(PALETTE.dayWater);
+    const sceneFog = new THREE.Fog(PALETTE.dayWater, 110, 240);
+    scene.fog = sceneFog;
+
+    const getAspect = () => window.innerWidth / Math.max(1, window.innerHeight);
+    const camera = new THREE.OrthographicCamera(
+      (-viewSize * getAspect()) / 2,
+      (viewSize * getAspect()) / 2,
+      viewSize / 2,
+      -viewSize / 2,
+      0.1,
+      380
+    );
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x9ec4b5, 1.55);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff4e0, 1.75);
+    sunLight.position.set(30, 48, 24);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 5;
+    sunLight.shadow.camera.far = 160;
+    const sBound = 44;
+    sunLight.shadow.camera.left = -sBound;
+    sunLight.shadow.camera.right = sBound;
+    sunLight.shadow.camera.top = sBound;
+    sunLight.shadow.camera.bottom = -sBound;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+    scene.add(sunLight.target);
+
+    // 動態微浪海面網格
+    const waterGeo = new THREE.PlaneGeometry(240, 240, 48, 48);
+    waterGeo.rotateX(-Math.PI / 2);
+    const waterBaseY = new Float32Array(waterGeo.attributes.position.count);
+    for (let i = 0; i < waterBaseY.length; i++) {
+      waterBaseY[i] = waterGeo.attributes.position.getY(i) - 1.35;
+      waterGeo.attributes.position.setY(i, waterBaseY[i]);
+    }
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: PALETTE.dayWater,
+      roughness: 0.45,
+      metalness: 0.05,
+      flatShading: true
+    });
+    waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh.receiveShadow = true;
+    scene.add(waterMesh);
+
+    const SCREEN_RIGHT = new THREE.Vector3(1, 0, -1).normalize();
+    const SCREEN_UP = new THREE.Vector3(-1, 0, -1).normalize();
+
+    // ==================== 4. 貼圖與基本形狀建構器 ====================
+    function createSurfaceTexture(kind) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      if (kind === 'market') {
+        ctx.fillStyle = '#ebe2d3';
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.strokeStyle = '#d3c7b4';
+        ctx.lineWidth = 4;
+        for (let i = 0; i <= 512; i += 64) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+        }
+      } else if (kind === 'road') {
+        ctx.fillStyle = '#4d5664';
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.fillStyle = '#d8dee6';
+        ctx.fillRect(0, 0, 512, 54);
+        ctx.fillRect(0, 458, 512, 54);
+        ctx.fillStyle = '#f2c230';
+        for (let x = 24; x < 512; x += 64) {
+          ctx.fillRect(x, 250, 32, 6);
+          ctx.fillRect(x, 260, 32, 6);
+        }
+        ctx.fillStyle = '#f8fafc';
+        for (let y = 76; y < 220; y += 24) ctx.fillRect(226, y, 60, 10);
+        for (let y = 290; y < 434; y += 24) ctx.fillRect(226, y, 60, 10);
+      } else if (kind === 'tile') {
+        ctx.fillStyle = '#e7e2d7';
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.strokeStyle = '#cec6b6';
+        ctx.lineWidth = 3;
+        for (let i = 0; i <= 512; i += 42) {
+          ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 512); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(512, i); ctx.stroke();
+        }
+      } else if (kind === 'pitch') {
+        ctx.fillStyle = '#99ca74';
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.fillStyle = '#73b86e';
+        ctx.fillRect(92, 128, 328, 256);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 6;
+        ctx.strokeRect(104, 140, 304, 232);
+        ctx.beginPath(); ctx.moveTo(256, 140); ctx.lineTo(256, 372); ctx.stroke();
+        ctx.beginPath(); ctx.arc(256, 256, 44, 0, Math.PI * 2); ctx.stroke();
+      } else if (kind === 'river') {
+        ctx.fillStyle = '#97c773';
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.fillStyle = '#e3c399';
+        ctx.fillRect(0, 340, 512, 172);
+      } else if (kind === 'campus') {
+        ctx.fillStyle = '#98c873';
+        ctx.fillRect(0, 0, 512, 512);
+        ctx.fillStyle = '#e8e2d5';
+        ctx.fillRect(0, 170, 512, 342);
+        ctx.fillStyle = '#df854e';
+        ctx.fillRect(216, 170, 80, 342);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function addBox(w, h, d, color, x = 0, y = 0, z = 0, parent = scene) {
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.72, flatShading: true })
+      );
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    }
+
+    function addCyl(rt, rb, h, color, x = 0, y = 0, z = 0, parent = scene) {
+      const mesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(rt, rb, h, 10),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.72, flatShading: true })
+      );
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    }
+
+    function addBall(r, color, x = 0, y = 0, z = 0, parent = scene) {
+      const mesh = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(r, 1),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.68, flatShading: true })
+      );
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      parent.add(mesh);
+      return mesh;
+    }
+
+    // ==================== 5. 島嶼、斜橋與場景道具 ====================
+    function addTree(x, z, scale = 1, kind = 'green') {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.scale.setScalar(scale);
+      addCyl(0.15, 0.24, 1.35, 0x765236, 0, 0.675, 0, g);
+      const pal = kind === 'sakura' ? PALETTE.sakura : PALETTE.foliage;
+      addBall(0.84, pal[0], 0, 1.72, 0, g);
+      addBall(0.62, pal[1], 0.45, 1.5, 0.25, g);
+      addBall(0.56, pal[2], -0.38, 1.55, -0.25, g);
+      scene.add(g);
+      solidCircles.push({ x, z, r: 0.62 * scale });
+    }
+
+    function addLamp(x, z) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      addCyl(0.065, 0.095, 2.7, PALETTE.dark, 0, 1.35, 0, g);
+      const bulb = addBox(0.32, 0.24, 0.32, 0xfff3b8, 0, 2.75, 0, g);
+      lampMats.push(bulb.material);
+      scene.add(g);
+      solidCircles.push({ x, z, r: 0.35 });
+    }
+
+    function addBench(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+      addBox(1.55, 0.1, 0.48, 0xb58154, 0, 0.44, 0, g);
+      addBox(1.55, 0.38, 0.08, 0xb58154, 0, 0.72, -0.2, g);
+      for (const s of [-0.62, 0.62]) addBox(0.08, 0.44, 0.44, PALETTE.dark, s, 0.22, 0, g);
+      scene.add(g);
+      solidCircles.push({ x, z, r: 0.72 });
+    }
+
+    function createBike(color = PALETTE.orange) {
+      const g = new THREE.Group();
+      const wheelGeo = new THREE.TorusGeometry(0.35, 0.055, 6, 14);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: PALETTE.dark, roughness: 0.75, flatShading: true });
+      const w1 = new THREE.Mesh(wheelGeo, wheelMat);
+      w1.position.set(0, 0.35, -0.5);
+      w1.rotation.y = Math.PI / 2;
+      w1.castShadow = true;
+      const w2 = new THREE.Mesh(wheelGeo, wheelMat);
+      w2.position.set(0, 0.35, 0.5);
+      w2.rotation.y = Math.PI / 2;
+      w2.castShadow = true;
+      g.add(w1, w2);
+      addBox(0.075, 0.075, 1.0, color, 0, 0.5, 0, g);
+      addBox(0.075, 0.44, 0.075, color, 0, 0.64, -0.22, g);
+      addBox(0.52, 0.065, 0.065, PALETTE.dark, 0, 0.9, 0.4, g);
+      return g;
+    }
+
+    function addBus(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+      addBox(2.15, 1.75, 4.7, PALETTE.orange, 0, 1.15, 0, g);
+      addBox(2.2, 0.55, 3.7, PALETTE.glass, 0, 1.45, 0.1, g);
+      for (const sx of [-1.05, 1.05]) {
+        for (const sz of [-1.45, 1.45]) {
+          const wh = addCyl(0.38, 0.38, 0.25, PALETTE.dark, sx, 0.38, sz, g);
+          wh.rotation.z = Math.PI / 2;
+        }
+      }
+      scene.add(g);
+      const cos = Math.abs(Math.cos(rotY));
+      const sin = Math.abs(Math.sin(rotY));
+      const bw = 2.25 * cos + 4.8 * sin;
+      const bd = 2.25 * sin + 4.8 * cos;
+      solidRects.push({ minX: x - bw / 2, maxX: x + bw / 2, minZ: z - bd / 2, maxZ: z + bd / 2 });
+    }
+
+    function addStall(x, z, canopyColor) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      addBox(2.2, 0.75, 1.4, 0xc69463, 0, 0.375, 0, g);
+      for (const px of [-0.95, 0.95]) {
+        for (const pz of [-0.55, 0.55]) addCyl(0.05, 0.05, 1.85, PALETTE.dark, px, 0.925, pz, g);
+      }
+      addBox(2.4, 0.16, 1.65, canopyColor, 0, 1.88, 0, g);
+      scene.add(g);
+      solidRects.push({ minX: x - 1.2, maxX: x + 1.2, minZ: z - 0.8, maxZ: z + 0.8 });
+    }
+
+    function addCottage(x, z) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      addBox(3.4, 2.1, 2.8, PALETTE.white, 0, 1.05, 0, g);
+      addBox(3.65, 0.7, 3.05, 0xd9483b, 0, 2.4, 0, g);
+      scene.add(g);
+      solidRects.push({ minX: x - 1.8, maxX: x + 1.8, minZ: z - 1.5, maxZ: z + 1.5 });
+    }
+
+    function addGate(x, z) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      addBox(0.85, 2.6, 0.85, PALETTE.white, -2.1, 1.3, 0, g);
+      addBox(0.85, 2.6, 0.85, PALETTE.white, 2.1, 1.3, 0, g);
+      addBox(5.2, 0.45, 0.95, PALETTE.orange, 0, 2.75, 0, g);
+      scene.add(g);
+      solidCircles.push({ x: x - 2.1, z, r: 0.55 });
+      solidCircles.push({ x: x + 2.1, z, r: 0.55 });
+    }
+
+    function addCoin(x, z) {
+      const mesh = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.34, 0),
+        new THREE.MeshStandardMaterial({
+          color: PALETTE.gold,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.28,
+          roughness: 0.3,
+          flatShading: true
+        })
+      );
+      mesh.position.set(x, 0.85, z);
+      mesh.castShadow = true;
+      scene.add(mesh);
+      coins.push({ x, z, mesh, taken: false, phase: Math.random() * Math.PI * 2 });
+    }
+
+    function buildZones() {
+      for (const z of ZONES) {
+        zoneById.set(z.id, z);
+        const g = new THREE.Group();
+        g.position.set(z.x, 0, z.z);
+
+        addBox(z.w, 0.95, z.d, PALETTE.islandTop, 0, -0.475, 0, g);
+        addBox(z.w * 0.94, 0.7, z.d * 0.94, PALETTE.islandBase, 0, -1.25, 0, g);
+
+        const topMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(z.w - 0.2, 0.08, z.d - 0.2),
+          new THREE.MeshStandardMaterial({ map: createSurfaceTexture(z.surface), roughness: 0.82 })
+        );
+        topMesh.position.y = 0.02;
+        topMesh.receiveShadow = true;
+        g.add(topMesh);
+        scene.add(g);
+
+        walkableRects.push({
+          minX: z.x - z.w / 2 + 0.35,
+          maxX: z.x + z.w / 2 - 0.35,
+          minZ: z.z - z.d / 2 + 0.35,
+          maxZ: z.z + z.d / 2 - 0.35
+        });
+
+        const ringMesh = new THREE.Mesh(
+          new THREE.RingGeometry(0.68, 0.98, 28),
+          new THREE.MeshBasicMaterial({ color: PALETTE.orange, side: THREE.DoubleSide })
+        );
+        ringMesh.rotation.x = -Math.PI / 2;
+        ringMesh.position.set(z.quizPos.x, 0.08, z.quizPos.z);
+        scene.add(ringMesh);
+        pulses.push(ringMesh);
+
+        quizSpots.push({
+          ...z,
+          qx: z.quizPos.x,
+          qz: z.quizPos.z,
+          labelY: 3.1,
+          solved: false,
+          ringMesh
+        });
+      }
+    }
+
+    function edgeAnchor(a, b, xOff = 0, zOff = 0) {
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      if (Math.abs(dx) >= Math.abs(dz)) {
+        return {
+          x: a.x + Math.sign(dx) * (a.w / 2 - 0.3),
+          z: Math.max(a.z - a.d / 2 + 2.2, Math.min(a.z + a.d / 2 - 2.2, a.z + zOff))
+        };
+      }
+      return {
+        x: Math.max(a.x - a.w / 2 + 2.2, Math.min(a.x + a.w / 2 - 2.2, a.x + xOff)),
+        z: a.z + Math.sign(dz) * (a.d / 2 - 0.3)
+      };
+    }
+
+    function buildBridges() {
+      for (const link of BRIDGE_LINKS) {
+        const aZone = zoneById.get(link.from);
+        const bZone = zoneById.get(link.to);
+        if (!aZone || !bZone) continue;
+
+        const pA = edgeAnchor(aZone, bZone, link.xOff || 0, link.zOff || 0);
+        const pB = edgeAnchor(bZone, aZone, link.xOff || 0, link.zOff || 0);
+
+        const start = new THREE.Vector3(pA.x, 0.05, pA.z);
+        const end = new THREE.Vector3(pB.x, 0.05, pB.z);
+        const mid = start.clone().add(end).multiplyScalar(0.5);
+        const delta = end.clone().sub(start);
+        const len = delta.length();
+
+        const g = new THREE.Group();
+        g.position.copy(mid);
+        g.rotation.y = Math.atan2(delta.x, delta.z);
+
+        addBox(link.w, 0.24, len + 0.9, PALETTE.wood, 0, -0.06, 0, g);
+        for (const side of [-link.w / 2 + 0.14, link.w / 2 - 0.14]) {
+          addBox(0.09, 0.09, len + 0.3, PALETTE.railYellow, side, 0.68, 0, g);
+          const posts = Math.max(2, Math.floor(len / 1.2) + 1);
+          for (let i = 0; i < posts; i++) {
+            const t = posts === 1 ? 0 : i / (posts - 1) - 0.5;
+            addBox(0.09, 0.68, 0.09, PALETTE.railYellow, side, 0.34, t * (len - 0.3), g);
+          }
+        }
+        scene.add(g);
+
+        walkableBridges.push({
+          x1: start.x,
+          z1: start.z,
+          x2: end.x,
+          z2: end.z,
+          halfW: link.w * 0.52
+        });
+      }
+    }
+
+    // ==================== 6. 大頭公仔角色與關節系統 ====================
+    function createChibi(config = {}) {
+      const root = new THREE.Group();
+      const shirtMat = new THREE.MeshStandardMaterial({
+        color: config.shirt ?? PALETTE.orange,
+        roughness: 0.68,
+        flatShading: true
+      });
+      const bagMat = new THREE.MeshStandardMaterial({
+        color: config.bagColor ?? 0x4c8bf5,
+        roughness: 0.72,
+        flatShading: true
+      });
+
+      const torsoGeo = THREE.CapsuleGeometry
+        ? new THREE.CapsuleGeometry(0.24, 0.34, 4, 8)
+        : new THREE.CylinderGeometry(0.24, 0.24, 0.65, 10);
+      const torso = new THREE.Mesh(torsoGeo, shirtMat);
+      torso.position.set(0, 0.72, 0);
+      torso.castShadow = true;
+      torso.receiveShadow = true;
+      root.add(torso);
+
+      const bagGroup = new THREE.Group();
+      bagGroup.position.set(0, 0.75, -0.26);
+      const bagMesh = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.42, 0.2), bagMat);
+      bagMesh.castShadow = true;
+      bagGroup.add(bagMesh);
+      root.add(bagGroup);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 1.32, 0);
+      addBall(0.38, PALETTE.skin, 0, 0, 0, headGroup);
+
+      const hatGroup = new THREE.Group();
+      headGroup.add(hatGroup);
+
+      addBall(0.045, PALETTE.dark, -0.13, 0.0, 0.35, headGroup);
+      addBall(0.045, PALETTE.dark, 0.13, 0.0, 0.35, headGroup);
+      root.add(headGroup);
+
+      function buildLimb(px, py, r, len, matOrColor) {
+        const pivot = new THREE.Group();
+        pivot.position.set(px, py, 0);
+        const geo = THREE.CapsuleGeometry
+          ? new THREE.CapsuleGeometry(r, len, 4, 8)
+          : new THREE.CylinderGeometry(r, r, len + r * 1.5, 8);
+        const mat = matOrColor?.isMaterial
+          ? matOrColor
+          : new THREE.MeshStandardMaterial({ color: matOrColor, roughness: 0.72, flatShading: true });
+        const limb = new THREE.Mesh(geo, mat);
+        limb.position.y = -len / 2 - r * 0.4;
+        limb.castShadow = true;
+        pivot.add(limb);
+        root.add(pivot);
+        return pivot;
+      }
+
+      const armL = buildLimb(-0.32, 0.92, 0.08, 0.26, shirtMat);
+      const armR = buildLimb(0.32, 0.92, 0.08, 0.26, shirtMat);
+      const legL = buildLimb(-0.12, 0.48, 0.09, 0.26, PALETTE.dark);
+      const legR = buildLimb(0.12, 0.48, 0.09, 0.26, PALETTE.dark);
+
+      function applyStyle(nextCfg) {
+        if (nextCfg.shirt !== undefined) shirtMat.color.setHex(nextCfg.shirt);
+        if (nextCfg.bag === 'none') {
+          bagGroup.visible = false;
+        } else {
+          bagGroup.visible = true;
+          if (nextCfg.bag === 'blue') bagMat.color.setHex(0x4c8bf5);
+          if (nextCfg.bag === 'orange') bagMat.color.setHex(PALETTE.orange);
+          if (nextCfg.bag === 'neon') bagMat.color.setHex(0x10b981);
+        }
+
+        while (hatGroup.children.length > 0) hatGroup.remove(hatGroup.children[0]);
+        const head = nextCfg.head ?? 'hair';
+        if (head === 'hair') {
+          addBall(0.4, 0x2b1d14, 0, 0.1, -0.04, hatGroup);
+        } else if (head === 'yellowCap') {
+          addBall(0.41, PALETTE.yellow, 0, 0.06, -0.02, hatGroup);
+          addBox(0.44, 0.07, 0.22, PALETTE.yellow, 0, 0.04, 0.34, hatGroup);
+        } else if (head === 'redCap') {
+          addBall(0.41, 0xd93829, 0, 0.06, -0.02, hatGroup);
+          addBox(0.44, 0.07, 0.22, 0xd93829, 0, 0.04, 0.34, hatGroup);
+        } else if (head === 'beret') {
+          addCyl(0.28, 0.42, 0.18, 0x6b4c9a, 0.04, 0.34, -0.04, hatGroup);
+        } else if (head === 'crown') {
+          addCyl(0.32, 0.24, 0.26, 0xfbbf24, 0, 0.46, 0, hatGroup);
+        }
+      }
+
+      applyStyle(config);
+      root.userData = { phase: 0, armL, armR, legL, legR, headGroup, applyStyle };
+      scene.add(root);
+      return root;
+    }
+
+    function stepWalkAnim(ch, amount, dt) {
+      const u = ch.userData;
+      if (amount > 0.02) u.phase += dt * 11.5 * amount;
+      else u.phase = THREE.MathUtils.lerp(u.phase, 0, dt * 9);
+      const sw = Math.sin(u.phase) * 0.72 * amount;
+      u.legL.rotation.x = sw;
+      u.legR.rotation.x = -sw;
+      u.armL.rotation.x = -sw;
+      u.armR.rotation.x = sw;
+      u.headGroup.position.y = 1.32 + Math.abs(Math.sin(u.phase)) * 0.04 * amount;
+    }
+
+    // ==================== 7. 擺設小鎮內容 ====================
+    buildZones();
+    buildBridges();
+
+    // 06 市場
+    addStall(23.5, -9.5, PALETTE.orange);
+    addStall(25.5, -9.5, 0x3b82f6);
+    addCottage(24.5, -2.5);
+    addTree(14.5, -10.5, 0.95, 'green');
+
+    // 03 交通
+    addBus(-3.5, -3.2, 0.1);
+    addBench(1.5, -4.5, 0);
+    addLamp(-7.5, -4.5);
+    addLamp(6.5, -4.5);
+
+    // 02 單車站
+    for (const bx of [-21.0, -19.8, -18.6, -17.4]) {
+      const sb = createBike(0x10b981);
+      sb.position.set(bx, 0, 3.2);
+      sb.rotation.y = Math.PI / 2;
+      scene.add(sb);
+    }
+    addLamp(-22.5, -4.5);
+
+    // 08 公園球場
+    addTree(-2.5, 14.0, 1.15, 'sakura');
+    addTree(10.5, 14.0, 1.1, 'sakura');
+    addTree(10.5, 25.5, 1.0, 'sakura');
+    addTree(-2.5, 25.5, 1.05, 'green');
+    addBench(2.0, 25.8, 0);
+    addLamp(-1.0, 19.5);
+
+    // 15 水岸
+    addTree(-7.5, -24.5, 1.1, 'green');
+    addTree(3.5, -24.5, 0.95, 'sakura');
+    addBench(-5.5, -15.5, 0);
+    addLamp(-7.0, -19.5);
+
+    // 05 校門口
+    addGate(-18.0, 25.2);
+    addTree(-23.5, 15.5, 1.0, 'green');
+    addLamp(-12.5, 15.5);
+
+    for (const z of ZONES) {
+      const npcMesh = createChibi({ shirt: 0xf59e0b, head: 'beret', bag: 'orange' });
+      npcMesh.position.set(z.npc.x, 0, z.npc.z);
+      solidCircles.push({ x: z.npc.x, z: z.npc.z, r: 0.45 });
+      npcSpots.push({
+        id: z.id,
+        qTag: z.qTag,
+        name: z.npc.name,
+        x: z.npc.x,
+        z: z.npc.z,
+        speech: z.npc.speech,
+        hint: z.npc.hint,
+        mesh: npcMesh
+      });
+    }
+
+    for (const [cx, cz] of [
+      [21.0, -8.0], [23.5, -4.5],
+      [-6.5, 3.0], [1.5, 5.5],
+      [-19.5, -2.5], [-16.0, 4.5],
+      [1.0, 17.5], [8.5, 24.0],
+      [-5.0, -21.5], [2.5, -17.5],
+      [-21.0, 21.5], [-15.5, 23.0]
+    ]) {
+      addCoin(cx, cz);
+    }
+
+    const playerCfg = { shirt: PALETTE.orange, head: 'hair', bag: 'blue' };
+    const player = createChibi(playerCfg);
+    const SPAWN = new THREE.Vector3(0.0, 0, 2.0);
+    player.position.copy(SPAWN);
+
+    skateBoard = addBox(0.55, 0.08, 1.25, 0x06b6d4, 0, 0.06, 0, player);
+    skateBoard.visible = false;
+
+    const targetMarker = new THREE.Mesh(
+      new THREE.RingGeometry(0.25, 0.46, 22),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })
+    );
+    targetMarker.rotation.x = -Math.PI / 2;
+    targetMarker.visible = false;
+    scene.add(targetMarker);
+
+    // ==================== 8. 碰撞與滑行移動 ====================
+    const PLAYER_R = 0.4;
+
+    function segDistXZ(px, pz, x1, z1, x2, z2) {
+      const vx = x2 - x1;
+      const vz = z2 - z1;
+      const len2 = vx * vx + vz * vz;
+      if (len2 === 0) return Math.hypot(px - x1, pz - z1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * vx + (pz - z1) * vz) / len2));
+      return Math.hypot(px - (x1 + t * vx), pz - (z1 + t * vz));
+    }
+
+    function canWalkSurface(x, z) {
+      for (const r of walkableRects) {
+        if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return true;
+      }
+      for (const br of walkableBridges) {
+        if (segDistXZ(x, z, br.x1, br.z1, br.x2, br.z2) <= br.halfW) return true;
+      }
+      return false;
+    }
+
+    function hitsObstacle(x, z) {
+      for (const b of solidRects) {
+        if (x + PLAYER_R > b.minX && x - PLAYER_R < b.maxX && z + PLAYER_R > b.minZ && z - PLAYER_R < b.maxZ) {
+          return true;
+        }
+      }
+      for (const c of solidCircles) {
+        const minD = PLAYER_R + c.r;
+        const dx = x - c.x;
+        const dz = z - c.z;
+        if (dx * dx + dz * dz < minD * minD) return true;
+      }
+      return false;
+    }
+
+    function canStand(x, z) {
+      return canWalkSurface(x, z) && !hitsObstacle(x, z);
+    }
+
+    function movePlayerDelta(dx, dz) {
+      const nx = player.position.x + dx;
+      const nz = player.position.z + dz;
+      if (canStand(nx, nz)) {
+        player.position.x = nx;
+        player.position.z = nz;
+        return true;
+      }
+      if (canStand(nx, player.position.z)) {
+        player.position.x = nx;
+        return true;
+      }
+      if (canStand(player.position.x, nz)) {
+        player.position.z = nz;
+        return true;
+      }
+      return false;
+    }
+
+    // ==================== 9. 互動系統（視角、晝夜、測驗、提示 NPC、商店） ====================
+    const btnView = document.getElementById('btnView');
+    const btnNight = document.getElementById('btnNight');
+    const charDrawer = document.getElementById('charDrawer');
+    const quizOverlay = document.getElementById('quizOverlay');
+    const npcOverlay = document.getElementById('npcOverlay');
+    const shopOverlay = document.getElementById('shopOverlay');
+
+    let toastTimer = null;
+    function notify(html) {
+      const el = document.getElementById('toast');
+      el.innerHTML = html;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    }
+
+    function syncProjection() {
+      const asp = getAspect();
+      camera.left = (-viewSize * asp) / 2;
+      camera.right = (viewSize * asp) / 2;
+      camera.top = viewSize / 2;
+      camera.bottom = -viewSize / 2;
+      camera.updateProjectionMatrix();
+    }
+
+    function switchCameraPreset() {
+      camPresetIdx = (camPresetIdx + 1) % CAMERA_PRESETS.length;
+      viewSize = CAMERA_PRESETS[camPresetIdx].viewSize;
+      syncProjection();
+      btnView.textContent = `📷 視角：${CAMERA_PRESETS[camPresetIdx].label} (V)`;
+      notify(`📷 切換至<strong>${CAMERA_PRESETS[camPresetIdx].label}</strong>視角`);
+    }
+
+    function triggerFireworks() {
+      const colors = [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4, 0xf472b6];
+      for (let b = 0; b < 3; b++) {
+        const bx = player.position.x + (b - 1) * 4.5;
+        const by = 6.5 + b * 1.2;
+        const bz = player.position.z - 3.0;
+        const col = colors[b % colors.length];
+        for (let i = 0; i < 16; i++) {
+          const theta = (i / 16) * Math.PI * 2;
+          const phi = ((i % 4) / 4) * Math.PI;
+          const vel = new THREE.Vector3(
+            Math.sin(phi) * Math.cos(theta) * 5.5,
+            Math.cos(phi) * 5.5,
+            Math.sin(phi) * Math.sin(theta) * 5.5
+          );
+          const m = new THREE.Mesh(
+            new THREE.BoxGeometry(0.22, 0.22, 0.22),
+            new THREE.MeshBasicMaterial({ color: col })
+          );
+          m.position.set(bx, by, bz);
+          scene.add(m);
+          sparks.push({ mesh: m, vel, life: 1.2 });
+        }
+      }
+      sfx(880, 0.25, 'triangle', 0.08);
+    }
+
+    function openQuizModal(spot) {
+      document.getElementById('quizHeader').textContent = spot.qTag;
+      document.getElementById('quizPrompt').textContent = spot.q;
+      const note = document.getElementById('quizNote');
+      note.style.color = '#64748b';
+      note.textContent = spot.solved ? '本題已完成，可再次複習或前往其他島嶼解題。' : '答對可獲得 +40 小鎮幣！';
+
+      const box = document.getElementById('quizChoices');
+      box.innerHTML = '';
+      spot.options.forEach((label, idx) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'choice-btn';
+        btn.textContent = label;
+        btn.addEventListener('click', () => {
+          const first = !triedSet.has(spot.id);
+          triedSet.add(spot.id);
+          box.querySelectorAll('.choice-btn').forEach((el) => el.classList.remove('ok', 'bad'));
+
+          if (idx === spot.answer) {
+            btn.classList.add('ok');
+            if (!spot.solved) {
+              spot.solved = true;
+              spot.ringMesh.material.color.setHex(PALETTE.done);
+              wallet += 40;
+              if (first) firstTryCount += 1;
+              sfx(760, 0.18, 'sine', 0.09);
+            }
+            if (quizSpots.every((s) => s.solved) && !allSolvedRewarded) {
+              allSolvedRewarded = true;
+              wallet += 100;
+              triggerFireworks();
+              notify('🏆 <strong>全 6 題測驗完成！</strong>加發 +100 小鎮幣，快去商店逛逛吧！');
+            }
+            note.style.color = '#065f46';
+            note.textContent = `${spot.explain}（目前小鎮幣：${wallet}）`;
+          } else {
+            btn.classList.add('bad');
+            note.style.color = '#991b1b';
+            note.textContent = '再試一次！也可以去找本區頭上有「?」的提示角色拿提示。';
+            sfx(260, 0.14, 'sawtooth', 0.05);
+          }
+        });
+        box.appendChild(btn);
+      });
+
+      quizOverlay.classList.add('open');
+    }
+
+    function openNpcModal(npc) {
+      document.getElementById('npcHeader').textContent = `❓ ${npc.name}（${npc.qTag}）`;
+      document.getElementById('npcSpeech').textContent = npc.speech;
+      document.getElementById('npcHintBox').textContent = npc.hint;
+      npcOverlay.classList.add('open');
+      sfx(540, 0.12, 'triangle', 0.06);
+    }
+
+    function openShopModal() {
+      const doneNum = quizSpots.filter((s) => s.solved).length;
+      document.getElementById('shopWallet').textContent = `💰 目前小鎮幣：${wallet} 元`;
+      document.getElementById('shopProgressNote').textContent =
+        doneNum === quizSpots.length
+          ? '🎉 測驗已全數完成！盡情選購裝備或施放慶典煙火吧！'
+          : `測驗進度 ${doneNum}/${quizSpots.length}（全數完成再領 +100 獎金，也可隨時用現有小鎮幣購物）`;
+
+      const grid = document.getElementById('shopGrid');
+      grid.innerHTML = '';
+
+      for (const item of SHOP_CATALOG) {
+        const card = document.createElement('div');
+        card.className = 'shop-card';
+        const isOwned = !item.repeatable && ownedSet.has(item.id);
+        const canBuy = wallet >= item.price;
+
+        card.innerHTML = `
+          <div>
+            <div class="shop-name">${item.name}</div>
+            <div class="shop-desc">${item.desc}</div>
+          </div>
+          <button class="shop-buy ${isOwned ? 'owned' : ''}" type="button" ${isOwned || !canBuy ? 'disabled' : ''}>
+            ${isOwned ? '已擁有並裝備' : `購買（${item.price} 幣）`}
+          </button>
+        `;
+
+        card.querySelector('.shop-buy').addEventListener('click', () => {
+          if (wallet < item.price || isOwned) return;
+          wallet -= item.price;
+          if (!item.repeatable) ownedSet.add(item.id);
+
+          if (item.id === 'skate') {
+            skateBoard.visible = true;
+            notify('🛹 已裝備<strong>炫彩滑板加速</strong>！');
+          } else if (item.id === 'crown') {
+            playerCfg.head = 'crown';
+            player.userData.applyStyle(playerCfg);
+            notify('👑 已戴上<strong>黃金探索帽</strong>！');
+          } else if (item.id === 'pack') {
+            playerCfg.bag = 'neon';
+            player.userData.applyStyle(playerCfg);
+            notify('🎒 已背上<strong>霓虹探險包</strong>！');
+          } else if (item.id === 'firework') {
+            triggerFireworks();
+            notify('🎆 施放<strong>慶典煙火秀</strong>！');
+          }
+          sfx(840, 0.16, 'sine', 0.08);
+          openShopModal();
+        });
+
+        grid.appendChild(card);
+      }
+      shopOverlay.classList.add('open');
+    }
+
+    function toggleNightMode(forceNight) {
+      isNight = typeof forceNight === 'boolean' ? forceNight : !isNight;
+      const hex = isNight ? PALETTE.nightWater : PALETTE.dayWater;
+      scene.background.setHex(hex);
+      sceneFog.color.setHex(hex);
+      waterMat.color.setHex(hex);
+
+      if (isNight) {
+        hemiLight.color.setHex(0x7da2d4);
+        hemiLight.groundColor.setHex(0x1f2d3d);
+        hemiLight.intensity = 0.95;
+        sunLight.intensity = 0.45;
+        btnNight.textContent = '☀️ 白天 (N)';
+        btnNight.classList.add('night');
+      } else {
+        hemiLight.color.setHex(0xffffff);
+        hemiLight.groundColor.setHex(0x9ec4b5);
+        hemiLight.intensity = 1.55;
+        sunLight.intensity = 1.75;
+        btnNight.textContent = '🌙 夜晚 (N)';
+        btnNight.classList.remove('night');
+      }
+
+      for (const mat of lampMats) {
+        mat.emissive.setHex(0xffd452);
+        mat.emissiveIntensity = isNight ? 1.45 : 0.15;
+      }
+    }
+
+    function resetGameState() {
+      player.position.copy(SPAWN);
+      player.rotation.y = 0;
+      moveTarget = null;
+      targetMarker.visible = false;
+      orbitYaw = 0;
+      camPresetIdx = 0;
+      viewSize = CAMERA_PRESETS[0].viewSize;
+      btnView.textContent = `📷 視角：${CAMERA_PRESETS[0].label} (V)`;
+      syncProjection();
+
+      wallet = 60;
+      firstTryCount = 0;
+      triedSet.clear();
+      ownedSet.clear();
+      allSolvedRewarded = false;
+      skateBoard.visible = false;
+      playerCfg.head = 'hair';
+      playerCfg.bag = 'blue';
+      player.userData.applyStyle(playerCfg);
+
+      for (const qs of quizSpots) {
+        qs.solved = false;
+        qs.ringMesh.material.color.setHex(PALETTE.orange);
+      }
+      for (const c of coins) {
+        c.taken = false;
+        c.mesh.visible = true;
+      }
+      notify('🔄 已重置測驗、小鎮幣與視角');
+    }
+
+    // 綁定 UI 事件
+    btnView.addEventListener('click', switchCameraPreset);
+    btnNight.addEventListener('click', () => toggleNightMode());
+    document.getElementById('btnShop').addEventListener('click', openShopModal);
+    document.getElementById('btnCloseShop').addEventListener('click', () => shopOverlay.classList.remove('open'));
+    document.getElementById('btnCloseQuiz').addEventListener('click', () => quizOverlay.classList.remove('open'));
+    document.getElementById('btnCloseNpc').addEventListener('click', () => npcOverlay.classList.remove('open'));
+
+    document.getElementById('btnHelp').addEventListener('click', () => {
+      if (nearbyNPC) {
+        openNpcModal(nearbyNPC);
+        return;
+      }
+      const nextSpot = quizSpots.find((s) => !s.solved) || quizSpots[0];
+      const helper = npcSpots.find((n) => n.id === nextSpot.id) || npcSpots[0];
+      openNpcModal(helper);
+    });
+
+    const SHIRT_CHOICES = [
+      { title: '活力橘', hex: 0xe8743b },
+      { title: '天空藍', hex: 0x3f88c5 },
+      { title: '草木綠', hex: 0x3a9d68 },
+      { title: '莓果粉', hex: 0xd95f87 },
+      { title: '曜石黑', hex: 0x2c333d }
+    ];
+
+    const swatchWrap = document.getElementById('shirtSwatches');
+    SHIRT_CHOICES.forEach((opt, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch' + (i === 0 ? ' active' : '');
+      b.title = opt.title;
+      b.style.background = `#${opt.hex.toString(16).padStart(6, '0')}`;
+      b.addEventListener('click', () => {
+        swatchWrap.querySelectorAll('.swatch').forEach((el) => el.classList.remove('active'));
+        b.classList.add('active');
+        playerCfg.shirt = opt.hex;
+        player.userData.applyStyle(playerCfg);
+      });
+      swatchWrap.appendChild(b);
+    });
+
+    document.getElementById('headChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('.chip');
+      if (!chip) return;
+      document.querySelectorAll('#headChips .chip').forEach((el) => el.classList.remove('active'));
+      chip.classList.add('active');
+      playerCfg.head = chip.dataset.head;
+      player.userData.applyStyle(playerCfg);
+    });
+
+    document.getElementById('bagChips').addEventListener('click', (e) => {
+      const chip = e.target.closest('.chip');
+      if (!chip) return;
+      document.querySelectorAll('#bagChips .chip').forEach((el) => el.classList.remove('active'));
+      chip.classList.add('active');
+      playerCfg.bag = chip.dataset.bag;
+      player.userData.applyStyle(playerCfg);
+    });
+
+    document.getElementById('btnChar').addEventListener('click', () => charDrawer.classList.toggle('open'));
+    document.getElementById('btnCloseChar').addEventListener('click', () => charDrawer.classList.remove('open'));
+
+    window.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'v') switchCameraPreset();
+      else if (k === 'n') toggleNightMode();
+      else if (k === 'b') openShopModal();
+      else if (k === 'h') document.getElementById('btnHelp').click();
+      else if (k === 'e' && nearbyNPC) openNpcModal(nearbyNPC);
+      else if (e.key === 'Escape') {
+        quizOverlay.classList.remove('open');
+        npcOverlay.classList.remove('open');
+        shopOverlay.classList.remove('open');
+        charDrawer.classList.remove('open');
+      }
+    });
+
+    // ==================== 10. p5.js 實例模式主迴圈與 HUD ====================
+    new p5((p) => {
+      const raycaster = new THREE.Raycaster();
+      const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+
+      const panelRect = { x: 16, y: 16, w: 256, h: 158 };
+      const resetBtn = { x: 28, y: 108, w: 72, h: 28 };
+      const zoomOutBtn = { x: 106, y: 108, w: 72, h: 28 };
+      const zoomInBtn = { x: 184, y: 108, w: 76, h: 28 };
+
+      let dragging = false;
+      let dragPrevX = 0;
+      let dragged = false;
+
+      const inRect = (mx, my, r) => mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h;
+      const modalOpen = () =>
+        quizOverlay.classList.contains('open') ||
+        npcOverlay.classList.contains('open') ||
+        shopOverlay.classList.contains('open');
+
+      p.setup = function () {
+        const cnv = p.createCanvas(p.windowWidth, p.windowHeight);
+        cnv.addClass('p5Canvas');
+        p.textFont('sans-serif');
+      };
+
+      p.windowResized = function () {
+        p.resizeCanvas(p.windowWidth, p.windowHeight);
+        syncProjection();
+        renderer.setSize(p.width, p.height);
+      };
+
+      p.mouseWheel = function (ev) {
+        if (modalOpen()) return;
+        viewSize = p.constrain(viewSize + ev.delta * 0.016, 15, 58);
+        syncProjection();
+      };
+
+      p.mousePressed = function () {
+        if (modalOpen()) return;
+        if (inRect(p.mouseX, p.mouseY, resetBtn)) {
+          resetGameState();
+          return;
+        }
+        if (inRect(p.mouseX, p.mouseY, zoomOutBtn)) {
+          viewSize = Math.min(58, viewSize + 4);
+          syncProjection();
+          return;
+        }
+        if (inRect(p.mouseX, p.mouseY, zoomInBtn)) {
+          viewSize = Math.max(15, viewSize - 4);
+          syncProjection();
+          return;
+        }
+        if (inRect(p.mouseX, p.mouseY, panelRect) || p.mouseY < 62) return;
+        if (charDrawer.classList.contains('open') && p.mouseX > p.width - 300 && p.mouseY < 380) return;
+
+        dragging = true;
+        dragPrevX = p.mouseX;
+        dragged = false;
+      };
+
+      p.mouseDragged = function () {
+        if (!dragging) return;
+        const dx = p.mouseX - dragPrevX;
+        if (Math.abs(dx) > 5) {
+          dragged = true;
+          orbitYaw -= dx * 0.008;
+          dragPrevX = p.mouseX;
+        }
+      };
+
+      p.mouseReleased = function () {
+        if (!dragging) return;
+        dragging = false;
+        if (dragged || modalOpen()) return;
+
+        const ndc = new THREE.Vector2((p.mouseX / p.width) * 2 - 1, -(p.mouseY / p.height) * 2 + 1);
+        raycaster.setFromCamera(ndc, camera);
+        const pt = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(groundPlane, pt) && canWalkSurface(pt.x, pt.z)) {
+          moveTarget = { x: pt.x, z: pt.z };
+          targetMarker.position.set(pt.x, 0.06, pt.z);
+          targetMarker.visible = true;
+        }
+      };
+
+      function update(dt, elapsed) {
+        // 海面微幅波浪
+        const posAttr = waterGeo.attributes.position;
+        for (let i = 0; i < posAttr.count; i++) {
+          const wx = posAttr.getX(i);
+          const wz = posAttr.getZ(i);
+          posAttr.setY(i, waterBaseY[i] + Math.sin(wx * 0.14 + elapsed * 1.6) * Math.cos(wz * 0.14 + elapsed * 1.2) * 0.08);
+        }
+        posAttr.needsUpdate = true;
+
+        const speed = ownedSet.has('skate') ? 9.2 : 6.8;
+        let moveFactor = 0;
+
+        if (!modalOpen()) {
+          let kx = 0;
+          let ky = 0;
+          if (p.keyIsDown(p.LEFT_ARROW) || p.keyIsDown(65)) kx -= 1;
+          if (p.keyIsDown(p.RIGHT_ARROW) || p.keyIsDown(68)) kx += 1;
+          if (p.keyIsDown(p.UP_ARROW) || p.keyIsDown(87)) ky += 1;
+          if (p.keyIsDown(p.DOWN_ARROW) || p.keyIsDown(83)) ky -= 1;
+
+          if (kx !== 0 || ky !== 0) {
+            moveTarget = null;
+            targetMarker.visible = false;
+            const n = Math.hypot(kx, ky);
+            kx /= n;
+            ky /= n;
+            const rDir = SCREEN_RIGHT.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw);
+            const uDir = SCREEN_UP.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw);
+            const mx = (rDir.x * kx + uDir.x * ky) * speed * dt;
+            const mz = (rDir.z * kx + uDir.z * ky) * speed * dt;
+            if (movePlayerDelta(mx, mz)) {
+              moveFactor = 1;
+              player.rotation.y = Math.atan2(mx, mz);
+            }
+          } else if (moveTarget) {
+            const dx = moveTarget.x - player.position.x;
+            const dz = moveTarget.z - player.position.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.25) {
+              moveTarget = null;
+              targetMarker.visible = false;
+            } else {
+              const step = Math.min(dist, speed * dt);
+              const mx = (dx / dist) * step;
+              const mz = (dz / dist) * step;
+              if (movePlayerDelta(mx, mz)) {
+                moveFactor = 1;
+                player.rotation.y = Math.atan2(mx, mz);
+              } else {
+                moveTarget = null;
+                targetMarker.visible = false;
+              }
+            }
+          }
+        }
+
+        stepWalkAnim(player, moveFactor, dt);
+
+        for (const ring of pulses) {
+          ring.scale.setScalar(1 + Math.sin(elapsed * 4) * 0.08);
+        }
+
+        for (const c of coins) {
+          if (c.taken) continue;
+          c.mesh.rotation.y += dt * 2.4;
+          c.mesh.position.y = 0.85 + Math.sin(elapsed * 3.2 + c.phase) * 0.14;
+          if (Math.hypot(player.position.x - c.x, player.position.z - c.z) < 1.15) {
+            c.taken = true;
+            c.mesh.visible = false;
+            wallet += 15;
+            sfx(780, 0.14, 'sine', 0.08);
+            notify(`🪙 撿到星幣 +15 幣！目前持有 <strong>${wallet} 幣</strong>`);
+          }
+        }
+
+        for (const qs of quizSpots) {
+          if (!qs.solved && !quizOverlay.classList.contains('open')) {
+            if (Math.hypot(player.position.x - qs.qx, player.position.z - qs.qz) < 1.35) {
+              moveTarget = null;
+              targetMarker.visible = false;
+              openQuizModal(qs);
+              break;
+            }
+          }
+        }
+
+        nearbyNPC = null;
+        for (const npc of npcSpots) {
+          if (Math.hypot(player.position.x - npc.x, player.position.z - npc.z) < 2.2) {
+            nearbyNPC = npc;
+            break;
+          }
+        }
+
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const sp = sparks[i];
+          sp.life -= dt;
+          sp.mesh.position.addScaledVector(sp.vel, dt);
+          sp.vel.y -= 6.5 * dt;
+          if (sp.life <= 0) {
+            scene.remove(sp.mesh);
+            sparks.splice(i, 1);
+          }
+        }
+
+        const preset = CAMERA_PRESETS[camPresetIdx];
+        const offset = preset.offset.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), orbitYaw);
+        camera.position.copy(player.position).add(offset);
+        camera.lookAt(player.position);
+
+        sunLight.position.set(player.position.x + 30, 48, player.position.z + 24);
+        sunLight.target.position.copy(player.position);
+        sunLight.target.updateMatrixWorld();
+      }
+
+      function projectScreen(x, y, z) {
+        const v = new THREE.Vector3(x, y, z).project(camera);
+        return { sx: ((v.x + 1) / 2) * p.width, sy: ((1 - v.y) / 2) * p.height };
+      }
+
+      function drawHUD() {
+        p.clear();
+
+        // 區域標籤
+        for (const qs of quizSpots) {
+          const { sx, sy } = projectScreen(qs.x, qs.labelY, qs.z);
+          p.push();
+          p.translate(sx, sy);
+          p.noStroke();
+          p.fill(0, 0, 0, 26);
+          p.rectMode(p.CENTER);
+          p.rect(0, 3, 132, 28, 14);
+          p.fill(qs.solved ? '#10b981' : '#ffffff');
+          p.rect(0, 0, 132, 28, 14);
+          p.fill(qs.solved ? '#ffffff' : '#f59e0b');
+          p.circle(-46, 0, 18);
+          p.fill(qs.solved ? '#10b981' : '#ffffff');
+          p.textAlign(p.CENTER, p.CENTER);
+          p.textSize(10.5);
+          p.textStyle(p.BOLD);
+          p.text(qs.solved ? '✓' : qs.code, -46, 0.5);
+          p.fill(qs.solved ? '#ffffff' : '#1e293b');
+          p.textSize(11.5);
+          p.text(`${qs.qTag.split(' ')[0]} ${qs.name}`, 10, 0.5);
+          p.pop();
+        }
+
+        // 提示角色標籤
+        for (const npc of npcSpots) {
+          const { sx, sy } = projectScreen(npc.x, 2.35, npc.z);
+          p.push();
+          p.translate(sx, sy);
+          p.noStroke();
+          p.fill(30, 41, 59, 235);
+          p.rectMode(p.CENTER);
+          p.rect(0, 0, 108, 24, 12);
+          p.fill('#fbbf24');
+          p.circle(-38, 0, 15);
+          p.fill('#0f172a');
+          p.textAlign(p.CENTER, p.CENTER);
+          p.textSize(11);
+          p.textStyle(p.BOLD);
+          p.text('?', -38, 0.5);
+          p.fill('#ffffff');
+          p.textSize(11);
+          p.text(npc.name, 10, 0.5);
+          p.pop();
+        }
+
+        // 左上角進度卡
+        const solvedCount = quizSpots.filter((s) => s.solved).length;
+        p.push();
+        p.noStroke();
+        p.fill(0, 0, 0, 26);
+        p.rect(panelRect.x, panelRect.y + 4, panelRect.w, panelRect.h, 16);
+        p.fill(255, 255, 255, 246);
+        p.rect(panelRect.x, panelRect.y, panelRect.w, panelRect.h, 16);
+
+        p.fill('#1e293b');
+        p.textAlign(p.LEFT, p.TOP);
+        p.textSize(16);
+        p.textStyle(p.BOLD);
+        p.text('島嶼小鎮測驗', 28, 28);
+
+        p.fill('#fef3c7');
+        p.rect(176, 27, 82, 22, 8);
+        p.fill('#b45309');
+        p.textSize(11.5);
+        p.textAlign(p.CENTER, p.CENTER);
+        p.text(`💰 ${wallet} 幣`, 217, 38.5);
+
+        p.textAlign(p.LEFT, p.TOP);
+        p.fill('#475569');
+        p.textSize(12);
+        p.textStyle(p.NORMAL);
+        p.text(`答題 ${solvedCount}/${quizSpots.length} · 首次答對 ${firstTryCount} 題`, 28, 54);
+
+        quizSpots.forEach((qs, i) => {
+          const cx = 38 + i * 34;
+          const cy = 86;
+          p.fill(qs.solved ? '#10b981' : '#e2e8f0');
+          p.circle(cx, cy, 22);
+          p.fill(qs.solved ? '#ffffff' : '#475569');
+          p.textAlign(p.CENTER, p.CENTER);
+          p.textSize(11);
+          p.textStyle(p.BOLD);
+          p.text(qs.solved ? '✓' : String(i), cx, cy + 0.5);
+        });
+
+        for (const b of [
+          { r: resetBtn, label: '重置' },
+          { r: zoomOutBtn, label: '- 縮小' },
+          { r: zoomInBtn, label: '+ 放大' }
+        ]) {
+          const hov = inRect(p.mouseX, p.mouseY, b.r);
+          p.fill(hov ? '#e2e8f0' : '#f1f5f9');
+          p.stroke('#cbd5e1');
+          p.strokeWeight(1);
+          p.rect(b.r.x, b.r.y, b.r.w, b.r.h, 8);
+          p.noStroke();
+          p.fill('#1e293b');
+          p.textAlign(p.CENTER, p.CENTER);
+          p.textSize(11.5);
+          p.textStyle(p.BOLD);
+          p.text(b.label, b.r.x + b.r.w / 2, b.r.y + b.r.h / 2 + 0.5);
+        }
+        p.pop();
+
+        // 底部提示條
+        p.push();
+        p.noStroke();
+        p.fill(255, 255, 255, 232);
+        p.rectMode(p.CENTER);
+        p.rect(p.width / 2, p.height - 22, Math.min(p.width - 28, 630), 28, 14);
+        p.fill('#334155');
+        p.textAlign(p.CENTER, p.CENTER);
+        p.textSize(11.5);
+        p.text(
+          '走進橘色圈作答 · 靠近「?」按 E 拿提示 · 拖曳轉視角 · V 切視角 · B 開商店 · N 切晝夜',
+          p.width / 2,
+          p.height - 22
+        );
+        p.pop();
+      }
+
+      let prevMs = performance.now();
+      const originMs = prevMs;
+
+      p.draw = function () {
+        const now = performance.now();
+        const dt = Math.min((now - prevMs) / 1000, 0.05);
+        const elapsed = (now - originMs) / 1000;
+        prevMs = now;
+
+        update(dt, elapsed);
+        renderer.render(scene, camera);
+        drawHUD();
+      };
+    });
+  </script>
+</body>
+</html>
